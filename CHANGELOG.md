@@ -6,6 +6,12 @@ All notable changes to `fancy-connector-core` are documented here, in
 **This package is pre-1.0, so breaking changes land in MINOR releases.** The
 version number is not a promise it can keep yet; the entries below are.
 
+## [Unreleased]
+
+### Changed
+
+- fancy-conformance range moved to ^0.64.0 (dev-only; was 0.62.0, in both composer.json and package.json). Test-only; no runtime change, nothing to do.
+
 ## [0.17.0] - 2026-11-27
 
 ### Added
