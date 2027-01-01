@@ -6,7 +6,43 @@ All notable changes to `fancy-connector-core` are documented here, in
 **This package is pre-1.0, so breaking changes land in MINOR releases.** The
 version number is not a promise it can keep yet; the entries below are.
 
-## [Unreleased]
+## [0.18.0] - 2027-01-01
+
+### Added
+
+- **Answering an HMAC challenge:** `hmacChallengeResponse` /
+  `WebhookVerifier::hmacChallengeResponse`, declared on a trigger as the
+  handshake kind `hmac-echo-body`.
+  - **The case it is for:** Zoom validates a webhook endpoint by POSTing
+    `{event: "endpoint.url_validation", payload: {plainToken}}`. It wants
+    back `{plainToken, encryptedToken}` within 3 seconds, where
+    `encryptedToken` is the hex HMAC-SHA256 of the token under the webhook
+    secret. Zoom revalidates every 72 hours and disables the subscription
+    after six failures.
+  - **What it returns:**
+    - `null` when the body is not the challenge, so the host treats the
+      request as a delivery.
+    - Otherwise a response to send as-is: 200 with JSON, or a plain-text
+      refusal by name.
+  - **It answers only after the delivery verified.** The caller passes in the
+    result `verifyDelivery` already produced. A challenge that did not verify
+    gets 401. This closes a signing oracle:
+    - the answer is an HMAC under the SAME secret that signs every delivery
+      (`v0:{timestamp}:{body}`);
+    - it is computed over a string the caller chose;
+    - Zoom's own sample answers without checking the signature, so an
+      endpoint written that way will sign a forged delivery for anyone who
+      asks.
+  - **A token outside `[A-Za-z0-9_-]{1,256}` is refused with 400, even when
+    verified.** Zoom's tokens are base64url, and a colon is what a forged
+    payload needs.
+  - **No secret configured** is a 401. It never answers.
+- **`Handshake`**, the union of `ChallengeHandshake` (`echo-query`, for
+  Graph) and `HmacChallengeHandshake`. A trigger spec's `handshake` now
+  takes either. `handshakeResponse` answers the echo kind only, and returns
+  nothing for the HMAC kind, which is read from the body.
+- **Both runtimes are held to `fixtures/hmac-challenge/cases.json`**, 11
+  authored cases. Weaver's Python runtime reads the same table.
 
 ### Changed
 
@@ -14,6 +50,7 @@ version number is not a promise it can keep yet; the entries below are.
 - Tests: the fancy-conformance pin moved from 0.70.0 to 0.71.0 (dev-only). No runtime change; nothing to do.
 - Tests: the fancy-conformance pin moved from 0.64.0 to 0.70.0 (dev-only). No runtime change; nothing to do.
 - fancy-conformance range moved to ^0.64.0 (dev-only; was 0.62.0, in both composer.json and package.json). Test-only; no runtime change, nothing to do.
+
 
 ## [0.17.0] - 2026-11-27
 

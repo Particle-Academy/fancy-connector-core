@@ -20,7 +20,7 @@ import type { DeliveryDecode } from "./form-field-json";
 import type { LeaseDeclaration } from "./lease";
 import type { OidcExpectation, OidcJwtScheme } from "./oidc-delivery";
 import { isOidcJwtScheme, verifyOidcDelivery } from "./oidc-delivery";
-import type { ChallengeHandshake, HmacScheme, SharedTokenScheme, WebhookVerification } from "./webhook";
+import type { Handshake, HmacScheme, SharedTokenScheme, WebhookVerification } from "./webhook";
 import { header, isSharedTokenScheme, verifyHmac, verifySharedToken } from "./webhook";
 
 /**
@@ -113,7 +113,7 @@ export type HmacVerificationSpec = {
    */
   parse?: (raw: string) => { signature?: string; signatures?: string[]; timestamp?: string };
   /** A challenge the provider makes before it will deliver anything. */
-  handshake?: ChallengeHandshake;
+  handshake?: Handshake;
 };
 
 /**
@@ -123,7 +123,7 @@ export type HmacVerificationSpec = {
 export type SharedTokenVerificationSpec = {
   scheme: SharedTokenScheme;
   /** A challenge the provider makes before it will deliver anything. */
-  handshake?: ChallengeHandshake;
+  handshake?: Handshake;
 };
 
 /**

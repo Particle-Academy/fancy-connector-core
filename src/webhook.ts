@@ -386,16 +386,87 @@ export type ChallengeHandshake = {
 };
 
 export function handshakeResponse(
-  handshake: ChallengeHandshake | undefined,
+  handshake: Handshake | undefined,
   query: Record<string, string | string[] | undefined>,
 ): { status: 200; contentType: string; body: string } | undefined {
-  if (!handshake) return undefined;
+  // An HMAC challenge is answered from the BODY, after verification —
+  // `hmacChallengeResponse`. Nothing in a query answers it.
+  if (!handshake || handshake.kind !== "echo-query") return undefined;
 
   const raw = query[handshake.param];
   const token = Array.isArray(raw) ? raw[0] : raw;
   if (!token) return undefined;
 
   return { status: 200, contentType: handshake.contentType ?? "text/plain", body: token };
+}
+
+/**
+ * A challenge answered with an HMAC, not an echo. Zoom POSTs `{event:
+ * "endpoint.url_validation", payload: {plainToken}}` and wants back
+ * `{plainToken, encryptedToken}` — the second the hex HMAC-SHA256 of the token
+ * under the webhook secret — within 3 seconds.
+ */
+export type HmacChallengeHandshake = {
+  kind: "hmac-echo-body";
+  /** The dotted path and value that mark a body as the challenge. */
+  match: { path: string; equals: string };
+  /** The dotted path of the token inside the body. */
+  token: string;
+  /** The response keys: the token echoed, and its HMAC. */
+  respond: { echo: string; hmac: string };
+};
+
+/** What a provider may demand before it delivers anything. */
+export type Handshake = ChallengeHandshake | HmacChallengeHandshake;
+
+const PLAIN_TOKEN = /^[A-Za-z0-9_-]{1,256}$/;
+
+/**
+ * Answer an HMAC challenge — null when the body is not the challenge (the host
+ * then treats it as a delivery), otherwise a response to send as-is.
+ *
+ * ONLY after the delivery verified. The answer is an HMAC under the SAME
+ * secret that signs every delivery, of a string the caller chose; answered
+ * unverified it is a signing oracle for any body anyone wants to forge.
+ * `verification` is what `verifyDelivery` already produced for this request.
+ * A token outside `[A-Za-z0-9_-]{1,256}` is refused even verified: Zoom's
+ * tokens are base64url, and a colon is what a forged payload needs.
+ * `fixtures/hmac-challenge/cases.json` is the contract.
+ */
+export async function hmacChallengeResponse(
+  challenge: HmacChallengeHandshake,
+  raw: string,
+  secret: string | undefined,
+  verification: WebhookVerification,
+): Promise<{ status: 200 | 400 | 401; contentType: string; body: string } | null> {
+  if (challenge?.kind !== "hmac-echo-body") return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+
+  if (readTokens(parsed, challenge.match.path.split("."))[0] !== challenge.match.equals) return null;
+
+  const refuse = (status: 400 | 401, why: string) => ({ status, contentType: "text/plain", body: `challenge refused: ${why}` });
+
+  if (!secret) return refuse(401, "no secret configured");
+  if (verification?.ok !== true) {
+    return refuse(401, (verification as { reason?: string })?.reason ?? "the delivery did not verify");
+  }
+
+  const token = readTokens(parsed, challenge.token.split("."))[0];
+  if (typeof token !== "string" || !PLAIN_TOKEN.test(token)) return refuse(400, "the token is not a plain token");
+
+  const body = JSON.stringify({
+    [challenge.respond.echo]: token,
+    [challenge.respond.hmac]: await hmac(secret, token, "SHA-256", "hex"),
+  });
+
+  return { status: 200, contentType: "application/json", body };
 }
 
 /**

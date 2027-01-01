@@ -288,6 +288,68 @@ final class WebhookVerifier
     }
 
     /**
+     * Answer a provider's HMAC challenge — Zoom POSTs `{event:
+     * "endpoint.url_validation", payload: {plainToken}}` and wants back
+     * `{plainToken, encryptedToken}`, the second the hex HMAC-SHA256 of the
+     * token under the webhook secret. Null when the body is not the challenge
+     * (the host then treats it as a delivery); otherwise a response to send
+     * as-is.
+     *
+     * ONLY after the delivery verified. The answer is an HMAC under the SAME
+     * secret that signs every delivery, of a string the caller chose — answered
+     * unverified, it is a signing oracle for any body anyone wants to forge.
+     * `$verification` is the result {@see verify()} already produced for this
+     * request. A token outside `[A-Za-z0-9_-]{1,256}` is refused even verified:
+     * Zoom's tokens are base64url, and a colon is what a forged payload needs.
+     * `fixtures/hmac-challenge/cases.json` is the contract.
+     *
+     * @param  array{kind: string, match: array{path: string, equals: string}, token: string, respond: array{echo: string, hmac: string}}  $challenge
+     * @param  array{ok: bool, reason?: ?string}  $verification
+     * @return array{status: int, contentType: string, body: string}|null
+     */
+    public static function hmacChallengeResponse(array $challenge, string $raw, ?string $secret, array $verification): ?array
+    {
+        if (($challenge['kind'] ?? null) !== 'hmac-echo-body') {
+            return null;
+        }
+
+        try {
+            $parsed = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+        if (! \is_array($parsed) || array_is_list($parsed)) {
+            return null;
+        }
+
+        $event = self::readTokens($parsed, explode('.', $challenge['match']['path']))[0] ?? null;
+        if ($event !== $challenge['match']['equals']) {
+            return null;
+        }
+
+        $refuse = static fn (int $status, string $why): array => ['status' => $status, 'contentType' => 'text/plain', 'body' => "challenge refused: {$why}"];
+
+        if ($secret === null || $secret === '') {
+            return $refuse(401, 'no secret configured');
+        }
+        if (($verification['ok'] ?? false) !== true) {
+            return $refuse(401, (string) ($verification['reason'] ?? 'the delivery did not verify'));
+        }
+
+        $token = self::readTokens($parsed, explode('.', $challenge['token']))[0] ?? null;
+        if (! \is_string($token) || preg_match('/^[A-Za-z0-9_-]{1,256}$/D', $token) !== 1) {
+            return $refuse(400, 'the token is not a plain token');
+        }
+
+        $body = json_encode(
+            [$challenge['respond']['echo'] => $token, $challenge['respond']['hmac'] => hash_hmac('sha256', $token, $secret)],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
+        );
+
+        return ['status' => 200, 'contentType' => 'application/json', 'body' => $body];
+    }
+
+    /**
      * Every value at a dotted path; a `[]` segment fans out over a list. Absent is null.
      *
      * @param  list<string>  $segments

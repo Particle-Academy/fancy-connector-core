@@ -1,0 +1,325 @@
+{
+  "suite": "shared/hmac-challenge",
+  "title": "Answering a provider's HMAC challenge -- only after the delivery verified",
+  "contract": {
+    "summary": "Zoom validates a webhook endpoint by POSTing {event: endpoint.url_validation, payload: {plainToken}} and wants back {plainToken, encryptedToken: hex HMAC-SHA256 of plainToken under the webhook secret} within 3 seconds. `hmacChallengeResponse` (TS) / `WebhookVerifier::hmacChallengeResponse` (PHP) / `hmac_challenge_response` (Python) return null when the body is not the challenge, and otherwise a response to send as-is: 200 JSON, or a refusal by name.",
+    "functions": {
+      "hmacChallengeResponse": "hmacChallengeResponse(challenge, raw, secret, verification) -> {status, contentType, body} | null"
+    },
+    "reference": "authored",
+    "referenceNote": "Zoom's own page (developers.zoom.us/docs/api/webhooks, read 2027-01-01) shows the x-zm-signature header ON the validation request, and its sample answers without checking it. That is a signing oracle: the answer is an HMAC under the SAME secret that signs every delivery (`v0:{timestamp}:{body}`), of a string the caller chose, so an unverified answer lets anyone mint a valid signature for any body. Hence the rule: a challenge is answered only when the delivery's verification passed (401 otherwise), and a token outside [A-Za-z0-9_-]{1,256} is refused (400) even verified -- Zoom's example token is 22 base64url characters, and a colon is what a forged payload needs. `verification` is the result verifyDelivery already produced for this request; an ordinary event returns null whatever it says, so its own refusal stands. The response body is JSON with the two keys in `respond` order, no whitespace. The HMAC key is the secret's UTF-8 bytes.",
+    "implementations": [
+      {
+        "language": "node",
+        "package": "@particle-academy/fancy-connector-core",
+        "symbol": "hmacChallengeResponse from \"@particle-academy/fancy-connector-core\""
+      },
+      {
+        "language": "php",
+        "package": "particle-academy/fancy-connector-core",
+        "symbol": "ParticleAcademy\\Connectors\\WebhookVerifier::hmacChallengeResponse(challenge, raw, secret, verification)"
+      },
+      {
+        "language": "python",
+        "package": "weaver template/embed/py/_runtime.py",
+        "symbol": "hmac_challenge_response(challenge, raw, secret, verification)"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "0001-verified-challenge-answered",
+      "title": "A verified url_validation is answered with the token and its hex HMAC-SHA256",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"payload\":{\"plainToken\":\"qgg8vlvZRS6UYooatFL8Aw\"},\"event_ts\":1739923528000,\"event\":\"endpoint.url_validation\"}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": "{\"plainToken\":\"qgg8vlvZRS6UYooatFL8Aw\",\"encryptedToken\":\"3c6349297cb74e5d070562de126cbe166b7ccd633789400bdfdbd3781c6c8bec\"}"
+      }
+    },
+    {
+      "id": "0002-unverified-challenge-refused",
+      "title": "A challenge whose signature did NOT verify is refused, never answered -- answering would sign a stranger's chosen text",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"payload\":{\"plainToken\":\"qgg8vlvZRS6UYooatFL8Aw\"},\"event_ts\":1739923528000,\"event\":\"endpoint.url_validation\"}",
+        "verification": {
+          "ok": false,
+          "reason": "signature did not match"
+        }
+      },
+      "expected": {
+        "status": 401,
+        "contentType": "text/plain",
+        "body": "challenge refused: signature did not match"
+      }
+    },
+    {
+      "id": "0003-ordinary-event-is-not-a-challenge",
+      "title": "meeting.started is a delivery, not a challenge: nothing to answer",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"event\":\"meeting.started\",\"event_ts\":1,\"payload\":{\"account_id\":\"a\",\"object\":{\"id\":1}}}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "0004-not-json-is-not-a-challenge",
+      "title": "A body that is not JSON cannot be the challenge",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "event=endpoint.url_validation",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "0005-token-with-a-colon-refused",
+      "title": "A token that could be a signed payload (v0:{ts}:{body}) is refused by name, even verified",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"payload\":{\"plainToken\":\"v0:1739923528:{\\\"event\\\":\\\"x\\\"}\"},\"event_ts\":1739923528000,\"event\":\"endpoint.url_validation\"}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "text/plain",
+        "body": "challenge refused: the token is not a plain token"
+      }
+    },
+    {
+      "id": "0006-missing-token-refused",
+      "title": "A challenge with no token is refused by name",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"event\":\"endpoint.url_validation\",\"payload\":{}}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "text/plain",
+        "body": "challenge refused: the token is not a plain token"
+      }
+    },
+    {
+      "id": "0007-empty-token-refused",
+      "title": "An empty token is refused by name",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"payload\":{\"plainToken\":\"\"},\"event_ts\":1739923528000,\"event\":\"endpoint.url_validation\"}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "text/plain",
+        "body": "challenge refused: the token is not a plain token"
+      }
+    },
+    {
+      "id": "0008-number-token-refused",
+      "title": "A token that is not a string is refused by name",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"event\":\"endpoint.url_validation\",\"payload\":{\"plainToken\":12345}}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "text/plain",
+        "body": "challenge refused: the token is not a plain token"
+      }
+    },
+    {
+      "id": "0009-overlong-token-refused",
+      "title": "A token over 256 characters is refused by name",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"payload\":{\"plainToken\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"event_ts\":1739923528000,\"event\":\"endpoint.url_validation\"}",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "text/plain",
+        "body": "challenge refused: the token is not a plain token"
+      }
+    },
+    {
+      "id": "0010-array-body-is-not-a-challenge",
+      "title": "A JSON body that is not an object is not the challenge",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "[1,2,3]",
+        "verification": {
+          "ok": true
+        }
+      },
+      "expected": null
+    },
+    {
+      "id": "0011-unverified-ordinary-event-is-not-a-challenge",
+      "title": "An unverified ordinary event is not the handshake's business: null, and the delivery's own refusal stands",
+      "input": {
+        "challenge": {
+          "kind": "hmac-echo-body",
+          "match": {
+            "path": "event",
+            "equals": "endpoint.url_validation"
+          },
+          "token": "payload.plainToken",
+          "respond": {
+            "echo": "plainToken",
+            "hmac": "encryptedToken"
+          }
+        },
+        "secret": "synthetic-zoom-secret-token-0001",
+        "raw": "{\"event\":\"meeting.ended\"}",
+        "verification": {
+          "ok": false,
+          "reason": "signature did not match"
+        }
+      },
+      "expected": null
+    }
+  ]
+}
