@@ -302,6 +302,16 @@ subscription creation is a `ChallengeHandshake` on the spec —
 challenge. The host's routing layer asks it before mounting the route. Both
 runtimes read `fixtures/shared-token/cases.json`.
 
+**Zoom's challenge is answered with an HMAC, and only AFTER verification**
+(`hmacChallengeResponse` / `WebhookVerifier::hmacChallengeResponse`, 0.18.0,
+handshake kind `hmac-echo-body`). The answer is the hex HMAC-SHA256 of a
+token the CALLER chose, under the same secret that signs every delivery
+(`v0:{timestamp}:{body}`) — answered unverified it is a signing oracle, and
+Zoom's own sample does exactly that. So the function takes the verification
+result and answers 401 unless it passed, and refuses (400) any token outside
+`[A-Za-z0-9_-]{1,256}` even verified. A body that is not the challenge
+returns null and stays a delivery. `fixtures/hmac-challenge/cases.json`.
+
 **A webhook trigger may declare a payload TRANSFORM**, and the first one is
 raw MIME → headers, parts and attachments (`src/mime.ts` / `Mime.php`), for
 inbound email. Written from scratch — no third-party parser in either runtime

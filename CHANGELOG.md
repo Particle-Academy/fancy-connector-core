@@ -51,7 +51,6 @@ version number is not a promise it can keep yet; the entries below are.
 - Tests: the fancy-conformance pin moved from 0.64.0 to 0.70.0 (dev-only). No runtime change; nothing to do.
 - fancy-conformance range moved to ^0.64.0 (dev-only; was 0.62.0, in both composer.json and package.json). Test-only; no runtime change, nothing to do.
 
-
 ## [0.17.0] - 2026-11-27
 
 ### Added
