@@ -42,6 +42,7 @@
 import { ConnectorConfigError } from "./errors";
 import {
   ConnectorModeError,
+  requestedMode as readRequestedMode,
   resolveConnectorMode,
   sandboxIsSelectable,
   sandboxRefusal,
@@ -166,7 +167,9 @@ export type ResolveOptions = {
  */
 export function resolveConnection(options: ResolveOptions): ResolvedConnection {
   const { service, operation, sandbox } = options;
-  const requestedMode = options.requested ?? "auto";
+  // Read, never trusted: an unknown value is refused here, before anything
+  // about the host, rather than travelling on to be "a mode with no base URL".
+  const requestedMode: RequestedMode = readRequestedMode(options.requested) ?? "auto";
 
   // Checked FIRST, before anything about the host, because it is a static fact
   // about the SERVICE. Asking for a sandbox that does not exist should say so

@@ -6,6 +6,37 @@ All notable changes to `fancy-connector-core` are documented here, in
 **This package is pre-1.0, so breaking changes land in MINOR releases.** The
 version number is not a promise it can keep yet; the entries below are.
 
+## [0.18.1] - 2027-01-01
+
+### Fixed
+
+- **PHP: a mistyped mode called the LIVE account.** `Mode::requested()` read
+  any value it did not recognise — `Fake`, `LIVE`, `wrong`, a number — as
+  auto, and auto is live once credentials are passed. So
+  `SALESFORCE_MODE=Fake`, or any typo for `sandbox`, wrote to the real
+  account; without credentials the same typo quietly became fake. Laravel
+  config, the flow nodes and `ConnectorClient` all read the mode this way.
+  Found by Fancy, 2027-01-01.
+  - **Now:** an unknown string, or any value that is not a string (other than
+    null), throws `ConnectorModeException` naming the value and the modes that
+    exist, before any request is built:
+    `mode "Fake" is not a connector mode; use auto, fake, sandbox or live. Nothing was sent.`
+  - **Still auto:** null, `''`, whitespace only, and `auto`, because an unset
+    environment variable commonly arrives as an empty string. A valid mode is
+    trimmed and must be lower case.
+  - **If your app starts to refuse after upgrading, correct the mode
+    setting.** Until now, the wrong setting was calling the live account.
+- **TypeScript: the same rule, stated rather than accidental.** An unknown
+  mode used to be refused only because it had no base URL, with a message
+  about base URLs. It is now refused by name in `resolveConnection` and
+  `resolveConnectorMode`, through the new `requestedMode()` and
+  `modeRefusal()`. **An empty string is now auto**, as it is in PHP; it used
+  to be refused.
+- **One table for all three runtimes:** `fixtures/mode-requested/cases.json`,
+  21 cases including the wording of the refusal. It is driven by
+  `tests/mode-requested.test.ts`, `php/tests/ModeRequestedTest.php` and
+  weaver's Python runtime, so the three cannot drift apart again.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added

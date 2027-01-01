@@ -39,6 +39,41 @@ export type RequestedMode = ConnectorMode | "auto";
 export const CONNECTOR_MODES: ConnectorMode[] = ["fake", "sandbox", "live"];
 
 /**
+ * Read a caller's mode value: `null` for auto, or the mode asked for.
+ *
+ * Absent, empty, whitespace-only and `auto` are all auto — "nobody said" is one
+ * instruction however it is spelled, and an unset environment variable arrives
+ * as an empty string. A string is trimmed and must then match exactly.
+ * ANYTHING ELSE is refused before a request exists. Until 0.18.1 this runtime
+ * refused an unknown mode only by accident (it had no base URL) and PHP read it
+ * as auto, which is LIVE with credentials (Fancy, 2027-01-01). All three
+ * runtimes read `fixtures/mode-requested/cases.json`.
+ */
+export function requestedMode(value: unknown): ConnectorMode | null {
+  if (value === null || value === undefined) return null;
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "" || trimmed === "auto") return null;
+    if ((CONNECTOR_MODES as string[]).includes(trimmed)) return trimmed as ConnectorMode;
+  }
+
+  throw new ConnectorModeError(modeRefusal(value));
+}
+
+/** The one wording, shared with PHP and Python through the fixture. */
+export function modeRefusal(value: unknown): string {
+  let shown: string;
+  try {
+    shown = JSON.stringify(value) ?? typeof value;
+  } catch {
+    shown = typeof value;
+  }
+
+  return `mode ${shown} is not a connector mode; use auto, fake, sandbox or live. Nothing was sent.`;
+}
+
+/**
  * How a provider exposes its test estate — the four shapes that actually exist.
  *
  * This is data, not per-node code, because getting it wrong is the difference
@@ -178,11 +213,12 @@ export type ModeInputs = {
  * network or a provider.
  */
 export function resolveConnectorMode(inputs: ModeInputs): ConnectorMode {
-  const { requested, connectionMode, sandbox, hasSandboxCredentials, environment } = inputs;
+  const { connectionMode, sandbox, hasSandboxCredentials, environment } = inputs;
+  const requested = requestedMode(inputs.requested);
 
   // 1. An explicit ask wins everywhere. This is the rule that makes the
   //    environment a default rather than a cage.
-  if (requested && requested !== "auto") {
+  if (requested !== null) {
     if (requested === "sandbox" && !sandboxIsSelectable(sandbox)) {
       throw new ConnectorModeError(sandboxRefusal("This connector's provider", sandbox));
     }

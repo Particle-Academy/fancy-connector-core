@@ -45,20 +45,49 @@ enum Mode: string
     }
 
     /**
-     * Parse a config value, or null when it is absent or `auto`.
+     * Parse a config value, or null when it is absent, empty or `auto`.
      *
      * `auto` maps to null on purpose: "let the rules decide" and "nobody said"
      * are the same instruction, and giving them separate representations would
-     * mean two code paths that must never diverge.
+     * mean two code paths that must never diverge. An empty string is the same
+     * instruction too, because an unset environment variable arrives as one.
+     *
+     * ANYTHING ELSE IS REFUSED, before any request exists. Until 0.18.1 an
+     * unknown value — `Fake`, `LIVE`, a typo — read as null, null is auto, and
+     * auto is LIVE once credentials are passed: `SALESFORCE_MODE=Fake` wrote to
+     * the real account (found by Fancy, 2027-01-01). The three runtimes are held
+     * to `fixtures/mode-requested/cases.json`.
+     *
+     * @throws ConnectorModeException naming the value and the modes there are
      */
     public static function requested(mixed $value): ?self
     {
-        if (! is_string($value)) {
+        if ($value === null) {
             return null;
         }
 
-        $value = trim($value);
+        if (is_string($value)) {
+            $trimmed = trim($value);
 
-        return $value === '' || $value === 'auto' ? null : self::tryFrom($value);
+            if ($trimmed === '' || $trimmed === 'auto') {
+                return null;
+            }
+
+            $mode = self::tryFrom($trimmed);
+            if ($mode !== null) {
+                return $mode;
+            }
+        }
+
+        throw new ConnectorModeException(self::refusal($value));
+    }
+
+    /** The one wording, shared with TS and Python through the fixture. */
+    public static function refusal(mixed $value): string
+    {
+        $shown = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+        return 'mode '.($shown === false ? get_debug_type($value) : $shown)
+            .' is not a connector mode; use auto, fake, sandbox or live. Nothing was sent.';
     }
 }

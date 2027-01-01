@@ -1,0 +1,32 @@
+{
+  "suite": "shared/mode-requested",
+  "title": "Reading a requested mode -- an unknown one is refused, never taken as auto",
+  "contract": {
+    "summary": "`requestedMode` (TS) / `Mode::requested` (PHP) / `requested_mode` (Python) turn a caller's mode value into auto (null) or one of fake, sandbox, live. Absent (null), empty, whitespace-only and `auto` all mean auto. A string is trimmed and then must match exactly, lower case. Anything else -- another string, a different case, a number, a boolean, a list -- is refused with a ConnectorModeError / ConnectorModeException whose message is `message` below, with {value} the value JSON-encoded (no spaces, no escaped slashes or unicode), BEFORE any request is built.",
+    "why": "PHP read an unknown mode as null, and null is auto, which is LIVE once credentials are passed: SALESFORCE_MODE=Fake wrote to the real account (found by Fancy, 2027-01-01). Node and Python refused only by accident, because an unknown mode had no base URL. An empty value is auto in all three because an unset environment variable commonly arrives as an empty string, and 'nobody said' is the same instruction whichever way it is spelled.",
+    "message": "mode {value} is not a connector mode; use auto, fake, sandbox or live. Nothing was sent."
+  },
+  "cases": [
+    { "name": "absent", "value": null, "expect": "auto" },
+    { "name": "empty", "value": "", "expect": "auto" },
+    { "name": "whitespace only", "value": "   ", "expect": "auto" },
+    { "name": "auto", "value": "auto", "expect": "auto" },
+    { "name": "fake", "value": "fake", "expect": "fake" },
+    { "name": "sandbox", "value": "sandbox", "expect": "sandbox" },
+    { "name": "live", "value": "live", "expect": "live" },
+    { "name": "padded", "value": " live ", "expect": "live" },
+    { "name": "capitalised", "value": "Fake", "expect": "refused" },
+    { "name": "upper case", "value": "LIVE", "expect": "refused" },
+    { "name": "capitalised auto", "value": "Auto", "expect": "refused" },
+    { "name": "a typo", "value": "wrong", "expect": "refused" },
+    { "name": "a near miss", "value": "sandbx", "expect": "refused" },
+    { "name": "production is not a mode", "value": "production", "expect": "refused" },
+    { "name": "true", "value": true, "expect": "refused" },
+    { "name": "false", "value": false, "expect": "refused" },
+    { "name": "a number", "value": 1, "expect": "refused" },
+    { "name": "zero", "value": 0, "expect": "refused" },
+    { "name": "a list", "value": ["live"], "expect": "refused" },
+    { "name": "a path-looking typo", "value": "live/", "expect": "refused" },
+    { "name": "non-ASCII", "value": "fäke", "expect": "refused" }
+  ]
+}
